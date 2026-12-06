@@ -1,0 +1,607 @@
+{% extends "base.html" %}
+{% block title %}{{ trip.name }}{% endblock %}
+{% block body_class %}split{% endblock %}
+{% block head %}
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+  <script src="{{ url_for('static', filename='item_form.js') }}" defer></script>
+{% endblock %}
+
+{% macro item_row(row, day=None) %}
+  {% set it = row.item %}
+  {% set is_stay = it.category == 'accommodation' %}
+  {% if row.leg or row.travel %}
+    <div class="leg">
+      <span class="leg-line"></span>
+      <span class="leg-text">
+        {% if row.leg and row.leg.from %}<span class="leg-from">from {{ row.leg.from }} ·</span>{% endif %}
+        {% if row.leg %}{{ row.leg.text }} ·{% endif %}
+        {% if row.travel and row.travel.source == 'manual' %}
+          <strong title="Travel time you set">⏱ {{ row.travel.mins | minutes }}</strong>
+        {% elif row.travel %}
+          <span title="Rough estimate from the straight-line distance. Set the real time from Google Maps.">~{{ row.travel.mins | minutes }} {{ row.travel.mode }} <span class="est">est.</span></span>
+        {% endif %}
+      </span>
+      {% if row.leg %}<a href="{{ row.leg.url }}" target="_blank" rel="noopener" title="Open directions in Google Maps">directions ↗</a>{% endif %}
+    </div>
+  {% endif %}
+  <article class="item {{ 'item-stay' if is_stay }}" id="item-{{ it.id }}" data-id="{{ it.id }}">
+    <div class="marker" {% if day %}style="background: {{ day.colour }}"{% endif %}>
+      {% if row.stop %}{{ row.stop }}{% else %}{{ it.category | cat_icon }}{% endif %}
+    </div>
+    <div class="item-body">
+      <div class="item-head">
+        <h3>
+          {% if it.maps_url %}
+            <a href="{{ it.maps_url }}" target="_blank" rel="noopener">{{ it.title }}</a>
+          {% else %}{{ it.title }}{% endif %}
+        </h3>
+        {% if is_stay %}
+          <span class="cat-icon cat-stay" title="Accommodation">🛏️{% if it.nights %} <small>{{ it.nights }} night{{ '' if it.nights == 1 else 's' }}</small>{% endif %}</span>
+        {% else %}
+          <span class="cat-icon" title="{{ it.category | cat_label }}">{{ it.category | cat_icon }}</span>
+        {% endif %}
+      </div>
+      <div class="item-meta muted">
+        {% set s = row.sched %}
+        {% if s and s.arrive is not none %}
+          <span class="sched {{ 'sched-late' if s.late }}" title="{{ 'Fixed time' if s.fixed else 'Worked out from the day start, travel and time spent at each stop' }}">
+            {{ '📌' if s.fixed else '🕑' }} {{ s.arrive | clock }}{% if s.leave is not none %}–{{ s.leave | clock }}{% endif %}
+          </span>
+          {% if s.late %}<span class="warn-text">⚠ you'd arrive about {{ s.late | minutes }} late</span>{% endif %}
+          {% if s.spare >= 15 %}<span title="Time to spare before this fixed time">{{ s.spare | minutes }} spare before</span>{% endif %}
+        {% elif it.start_time %}
+          <span>📌 {{ it.start_time }}</span>
+        {% endif %}
+        {% if it.duration_minutes %}<span title="Time spent here">⏳ {{ it.duration_minutes | minutes }}</span>{% endif %}
+        {% if it.address %}<span>{{ it.address }}</span>{% endif %}
+        {% if it.maps_url and it.lat is none %}<span class="warn-text">location not found</span>{% endif %}
+      </div>
+      {% if it.notes %}<p class="notes">{{ it.notes }}</p>{% endif %}
+    </div>
+    <details class="menu">
+      <summary title="More options" aria-label="More options for {{ it.title }}">⋮</summary>
+      <div class="menu-pop" role="menu">
+        <a href="{{ url_for('edit_item', item_id=it.id) }}" data-panel role="menuitem">✎ Edit</a>
+        {% if not is_stay %}
+          <a href="{{ url_for('edit_item', item_id=it.id, focus='duration_minutes') }}" data-panel role="menuitem">⏳ {{ 'Change' if it.duration_minutes else 'Set' }} time spent</a>
+        {% endif %}
+        {% if it.day %}
+          <a href="{{ url_for('edit_item', item_id=it.id, focus='travel_minutes') }}" data-panel role="menuitem">⏱ {{ 'Change' if it.travel_minutes is not none else 'Set' }} travel time</a>
+        {% endif %}
+        <form method="post" action="{{ url_for('move_item', item_id=it.id) }}">
+          <button name="direction" value="up" role="menuitem">↑ Move up</button>
+          <button name="direction" value="down" role="menuitem">↓ Move down</button>
+        </form>
+        {% if it.start_time %}
+          <form method="post" action="{{ url_for('clear_item_time', item_id=it.id) }}">
+            <button role="menuitem">📌 Clear fixed time ({{ it.start_time }})</button>
+          </form>
+        {% endif %}
+        <form method="post" action="{{ url_for('delete_item', item_id=it.id) }}"
+              onsubmit="return confirm('Delete “{{ it.title | e }}”?')">
+          <button class="danger-text" role="menuitem">✕ Delete</button>
+        </form>
+      </div>
+    </details>
+  </article>
+{% endmacro %}
+
+{% macro todo_row(todo, days=None) %}
+  <li class="todo {{ 'done' if todo.done }}" id="todo-{{ todo.id }}">
+    <form method="post" action="{{ url_for('toggle_todo', todo_id=todo.id) }}" class="todo-check">
+      <input type="checkbox" {{ 'checked' if todo.done }} aria-label="Done" data-toggle-todo="{{ todo.id }}">
+      <noscript><button>Toggle</button></noscript>
+    </form>
+    <span class="todo-text">{{ todo.text }}</span>
+    <details class="menu">
+      <summary title="More options" aria-label="More options for this to-do">⋮</summary>
+      <div class="menu-pop menu-wide">
+        <form method="post" action="{{ url_for('edit_todo', todo_id=todo.id) }}" class="todo-edit-form">
+          <input name="text" value="{{ todo.text }}" required maxlength="500" aria-label="To-do text">
+          <button class="btn">Save</button>
+        </form>
+        {% if days %}
+          <form method="post" action="{{ url_for('move_todo', todo_id=todo.id) }}">
+            <select name="day" onchange="this.form.submit()" aria-label="Move to day">
+              <option value="">Move to day…</option>
+              {% for d in days %}{% if d.iso != todo.day %}<option value="{{ d.iso }}">Day {{ d.number }} · {{ d.date | nice_date }}</option>{% endif %}{% endfor %}
+            </select>
+          </form>
+        {% endif %}
+        <form method="post" action="{{ url_for('delete_todo', todo_id=todo.id) }}"
+              onsubmit="return confirm('Delete this to-do?')">
+          <button class="danger-text">✕ Delete</button>
+        </form>
+      </div>
+    </details>
+  </li>
+{% endmacro %}
+
+{% block topbar %}
+  <span class="topbar-title">{{ trip.name }}</span>
+  <span class="muted">{{ trip.start_date | nice_date('%-d %b') }} – {{ trip.end_date | nice_date('%-d %b %Y') }}</span>
+  <a class="export-link" href="{{ url_for('export_pdf', trip_id=trip.id) }}" title="Download the itinerary as a PDF">⤓ Export PDF</a>
+  <a class="export-link" href="{{ url_for('print_trip', trip_id=trip.id) }}" title="Printable page">Print view</a>
+  <details class="trip-settings">
+    <summary>Edit trip</summary>
+    <div class="popover card stack">
+      <form class="stack" method="post" action="{{ url_for('edit_trip', trip_id=trip.id) }}">
+        <label>Name <input name="name" value="{{ trip.name }}" required></label>
+        <div class="row">
+          <label>Start <input type="date" name="start_date" value="{{ trip.start_date }}" required></label>
+          <label>End <input type="date" name="end_date" value="{{ trip.end_date }}" required></label>
+        </div>
+        <button class="btn primary">Save</button>
+      </form>
+      <form method="post" action="{{ url_for('delete_trip', trip_id=trip.id) }}"
+            onsubmit="return confirm('Delete this whole trip?')">
+        <button class="btn danger">Delete trip</button>
+      </form>
+    </div>
+  </details>
+{% endblock %}
+
+{% block body %}
+<div class="layout">
+  <section class="plan">
+    <nav class="day-nav">
+      {% for day in days %}
+        <a href="#day-{{ day.iso }}" style="--c: {{ day.colour }}">{{ day.date | nice_date('%a %-d') }}</a>
+      {% endfor %}
+      <button class="link-btn collapse-all" type="button" data-collapse-all>Collapse all</button>
+    </nav>
+
+    {% for day in days %}
+      <section class="day" id="day-{{ day.iso }}" data-day="{{ loop.index0 }}" data-iso="{{ day.iso }}">
+        <header class="day-head" style="--c: {{ day.colour }}">
+          <div>
+            <h2>
+              <button class="day-toggle" type="button" aria-expanded="true" aria-controls="day-body-{{ day.iso }}"
+                      title="Collapse or expand this day">
+                <span class="chev" aria-hidden="true">▾</span>
+                Day {{ day.number }} <span class="muted">· {{ day.date | nice_date('%A %-d %B') }}</span>
+              </button>
+            </h2>
+            <div class="day-sub muted">
+              {% set places = day.rows | length %}
+              <span class="day-summary">
+                {{ places }} place{{ '' if places == 1 else 's' }}
+                {%- if day.staying %} · 🛏️ {{ day.staying[0].title }}{% endif %}
+                {%- if day.todos %} · <span class="summary-todos">{{ day.todos_done }}/{{ day.todos|length }}</span> to-dos{% endif %}
+              </span>
+              {% set sc = day.schedule %}
+              {% if sc.timed and sc.end is not none %}
+                <span class="day-times" title="Day start to the end of the last stop{{ ' (and getting back)' if sc.back is not none }}">
+                  🕑 {{ sc.begin | clock }} → {{ sc.end | clock }}
+                </span>
+              {% endif %}
+              {% if sc.travel_minutes %}<span title="Travel time, including estimates">🚗 {{ sc.travel_minutes | minutes }} travel</span>{% endif %}
+              {% if day.total %}<span>{{ day.total.text }} between stops</span>{% endif %}
+              {% if sc.late_stops %}<span class="warn-text">⚠ {{ sc.late_stops }} late</span>{% endif %}
+            </div>
+          </div>
+          <details class="menu">
+            <summary title="Day options" aria-label="Options for day {{ day.number }}">⋮</summary>
+            <div class="menu-pop" role="menu">
+              <button type="button" data-focus-day="{{ loop.index0 }}" role="menuitem">🗺️ Show on map</button>
+              {% if day.route_url %}<a href="{{ day.route_url }}" target="_blank" rel="noopener" role="menuitem">↗ Route in Google Maps</a>{% endif %}
+              {% if day.rows|length > 1 %}
+                <form method="post" action="{{ url_for('sort_day', trip_id=trip.id, day=day.iso) }}">
+                  <button role="menuitem" title="Put places with a fixed time in time order">⇅ Sort by fixed times</button>
+                </form>
+              {% endif %}
+              <a href="{{ url_for('new_item', trip_id=trip.id, day=day.iso) }}" data-panel role="menuitem">+ Add place</a>
+            </div>
+          </details>
+        </header>
+
+        <div class="day-body" id="day-body-{{ day.iso }}">
+        {% if day.checkout %}
+          <div class="stay-banner checkout">↩︎ Check out of <strong>{{ day.checkout.title }}</strong></div>
+        {% endif %}
+        {% if day.staying and day.staying[0].day != day.iso %}
+          <div class="stay-banner">🛏️ Staying at
+            <a href="#item-{{ day.staying[0].id }}"><strong>{{ day.staying[0].title }}</strong></a>
+            <span class="muted">· night {{ day.staying[1] }} of {{ day.staying[2] }}</span>
+          </div>
+        {% endif %}
+
+        <form class="day-start" method="post" action="{{ url_for('day_start', trip_id=trip.id, day=day.iso) }}">
+          <label>Day starts
+            <input type="time" name="start_time" value="{{ day.start_time or '' }}" data-day-start>
+          </label>
+          {% if day.start_time %}<button class="icon-btn" name="clear" value="1" data-day-start-clear title="Clear the start time" aria-label="Clear the start time">✕</button>{% endif %}
+          {% if day.checkout %}<span class="muted">leaving {{ day.checkout.title }}</span>
+          {% elif day.staying and day.staying[0].day != day.iso %}<span class="muted">leaving {{ day.staying[0].title }}</span>{% endif %}
+          {% if not day.start_time and day.rows %}<span class="muted">· set it to time the day</span>{% endif %}
+          {% if day.schedule.missing_durations %}<span class="muted">· {{ day.schedule.missing_durations }} stop{{ '' if day.schedule.missing_durations == 1 else 's' }} without a duration</span>{% endif %}
+          <noscript><button class="btn">Set</button></noscript>
+        </form>
+
+        <div class="items">
+          {% for row in day.rows %}{{ item_row(row, day) }}{% endfor %}
+          {% if not day.rows %}<p class="empty muted">Nothing planned yet.</p>{% endif %}
+          {% if day.return_leg %}
+            <div class="leg leg-return">
+              <span class="leg-line"></span>
+              <span class="leg-text">↩︎ back to {{ day.return_leg.to }} · {{ day.return_leg.text }} · ~{{ day.return_leg.mins | minutes }} {{ day.return_leg.mode }} <span class="est">est.</span>
+                {% if day.schedule.back is not none %}· <strong>back about {{ day.schedule.back | clock }}</strong>{% endif %}
+              </span>
+            </div>
+          {% endif %}
+        </div>
+
+        <div class="add-row">
+          <a class="btn ghost" href="{{ url_for('new_item', trip_id=trip.id, day=day.iso) }}" data-panel>+ Add place</a>
+          {% if not day.staying %}
+            <a class="btn ghost" href="{{ url_for('new_item', trip_id=trip.id, day=day.iso, category='accommodation') }}" data-panel>+ Add accommodation</a>
+          {% endif %}
+        </div>
+
+        <div class="todos">
+          <h4>To-do
+            {% if day.todos %}<span class="muted todo-count">{{ day.todos_done }}/{{ day.todos|length }} done</span>{% endif %}
+          </h4>
+          {% if day.todos %}
+            <ul class="todo-list">{% for t in day.todos %}{{ todo_row(t, days) }}{% endfor %}</ul>
+          {% endif %}
+          <form class="todo-add" method="post" action="{{ url_for('add_todo', trip_id=trip.id, day=day.iso) }}">
+            <input name="text" placeholder="Add a to-do (e.g. book tickets)…" required maxlength="500">
+            <button class="btn">Add</button>
+          </form>
+        </div>
+        </div>
+      </section>
+    {% endfor %}
+
+    <section class="day" id="unscheduled">
+      <header class="day-head" style="--c: #999">
+        <h2>Ideas <span class="muted">· not on a day yet</span></h2>
+      </header>
+      <div class="items">
+        {% for it in unscheduled %}
+          {{ item_row({"item": it}) }}
+          <form class="assign" method="post" action="{{ url_for('move_item', item_id=it.id) }}">
+            <select name="day" onchange="this.form.submit()">
+              <option value="">Move to day…</option>
+              {% for day in days %}<option value="{{ day.iso }}">Day {{ day.number }} · {{ day.date | nice_date }}</option>{% endfor %}
+            </select>
+          </form>
+        {% else %}
+          <p class="empty muted">Save places here that you haven't fitted in yet.</p>
+        {% endfor %}
+      </div>
+      <div class="add-row">
+        <a class="btn ghost" href="{{ url_for('new_item', trip_id=trip.id) }}" data-panel>+ Add idea</a>
+      </div>
+      {% if stray_todos %}
+        <div class="todos">
+          <h4>To-dos on days no longer in the trip</h4>
+          <ul class="todo-list">
+            {% for t in stray_todos %}
+              {{ todo_row(t, days) }}
+            {% endfor %}
+          </ul>
+        </div>
+      {% endif %}
+    </section>
+    <script type="application/json" id="points-data">{{ map_points | tojson }}</script>
+  </section>
+  <script>
+    // Collapsed days are remembered per trip. This runs before the page paints so
+    // collapsed days don't flash open; the handlers are set up further down.
+    const COLLAPSE_KEY = "collapsedDays:{{ trip.id }}";
+    function collapsedDays() {
+      try { return new Set(JSON.parse(localStorage.getItem(COLLAPSE_KEY) || "[]")); }
+      catch { return new Set(); }
+    }
+    function applyCollapsed() {
+      const closed = collapsedDays();
+      const days = document.querySelectorAll(".day[data-iso]");
+      days.forEach(sec => {
+        const isClosed = closed.has(sec.dataset.iso);
+        sec.classList.toggle("collapsed", isClosed);
+        sec.querySelector(".day-toggle").setAttribute("aria-expanded", String(!isClosed));
+      });
+      const all = document.querySelector("[data-collapse-all]");
+      if (all) all.textContent = days.length && [...days].every(s => closed.has(s.dataset.iso)) ? "Expand all" : "Collapse all";
+    }
+    function setCollapsed(isos, closed) {
+      const set = collapsedDays();
+      isos.forEach(iso => closed ? set.add(iso) : set.delete(iso));
+      localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...set]));
+      applyCollapsed();
+    }
+    // Open the day that holds a given element (e.g. a link target), if it's collapsed.
+    function revealIn(el) {
+      const sec = el && el.closest(".day[data-iso]");
+      if (sec && sec.classList.contains("collapsed")) setCollapsed([sec.dataset.iso], false);
+    }
+    applyCollapsed();
+    // A link to a place or to-do inside a collapsed day opens that day. A bare #day-… hash
+    // doesn't, so a day you collapsed stays collapsed when the page reloads.
+    if (location.hash) {
+      const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+      if (target && !target.matches(".day")) revealIn(target);
+    }
+  </script>
+
+  <aside class="map-pane">
+    <div id="map"></div>
+    <div class="map-empty" {% if map_points %}hidden{% endif %}>Add places with a Google Maps link and they'll appear here.</div>
+    <div class="edit-panel" id="edit-panel" role="dialog" aria-modal="false" aria-label="Edit place" hidden></div>
+    <div class="toast" id="toast" role="status" hidden></div>
+  </aside>
+
+</div>
+
+<script>
+  const CENTRE = {{ centre | tojson }};
+  window.addEventListener("DOMContentLoaded", () => {
+    // ---------------------------------------------------------------- map
+    const map = L.map("map", { zoomControl: true });
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(map);
+    const layer = L.layerGroup().addTo(map);
+    let byDay = {}, markers = {};
+    const fit = pts => pts.length === 1 ? map.setView(pts[0], 14) : map.fitBounds(pts, { padding: [40, 40] });
+
+    function renderPoints(points, refit) {
+      layer.clearLayers(); byDay = {}; markers = {};
+      points.forEach(p => {
+        const icon = L.divIcon({
+          className: "pin", html: `<span style="background:${p.colour}">${p.stop}</span>`,
+          iconSize: [26, 26], iconAnchor: [13, 13],
+        });
+        const m = L.marker([p.lat, p.lng], { icon }).addTo(layer)
+          .bindTooltip(`${p.icon} ${p.title}`, { direction: "top", offset: [0, -12] });
+        m.on("click", () => {
+          const el = document.getElementById(`item-${p.id}`);
+          if (!el) return;
+          revealIn(el);
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          el.classList.add("flash-item");
+          setTimeout(() => el.classList.remove("flash-item"), 1200);
+        });
+        markers[p.id] = m;
+        (byDay[p.day] ||= { colour: p.colour, pts: [] }).pts.push([p.lat, p.lng]);
+      });
+      Object.values(byDay).forEach(d => {
+        if (d.pts.length > 1) L.polyline(d.pts, { color: d.colour, weight: 3, opacity: .7, dashArray: "6 6" }).addTo(layer);
+      });
+      document.querySelector(".map-empty").hidden = points.length > 0;
+      if (!refit) return;
+      if (points.length) fit(points.map(p => [p.lat, p.lng]));
+      else if (CENTRE) map.setView(CENTRE, 12);
+      else map.setView([20, 0], 2);
+    }
+
+    function bindPlan() {
+      // Tick to-dos off without reloading the page.
+      document.querySelectorAll("[data-toggle-todo]").forEach(box => box.addEventListener("change", async () => {
+        const li = box.closest(".todo");
+        try {
+          const resp = await fetch(box.form.action, { method: "POST", headers: { Accept: "application/json" } });
+          if (!resp.ok) throw new Error(resp.statusText);
+          const todo = await resp.json();
+          box.checked = todo.done;
+          li.classList.toggle("done", todo.done);
+          const section = li.closest(".todos"), count = section.querySelector(".todo-count");
+          if (count) {
+            const boxes = section.querySelectorAll("[data-toggle-todo]");
+            const tally = `${[...boxes].filter(b => b.checked).length}/${boxes.length}`;
+            count.textContent = `${tally} done`;
+            const summary = li.closest(".day")?.querySelector(".summary-todos");
+            if (summary) summary.textContent = tally;
+          }
+        } catch (err) {
+          box.checked = !box.checked;
+          alert("Couldn't update the to-do: " + err.message);
+        }
+      }));
+      document.querySelectorAll("[data-focus-day]").forEach(btn => btn.addEventListener("click", () => {
+        const d = byDay[btn.dataset.focusDay];
+        if (d) fit(d.pts);
+      }));
+      document.querySelectorAll(".item").forEach(el => {
+        el.addEventListener("mouseenter", () => markers[el.dataset.id]?.openTooltip());
+        el.addEventListener("mouseleave", () => markers[el.dataset.id]?.closeTooltip());
+      });
+    }
+
+    const readPoints = root => JSON.parse(root.querySelector("#points-data").textContent);
+    renderPoints(readPoints(document), true);
+    bindPlan();
+
+    // The ✕ next to a day's start time clears it (without reloading the page).
+    document.querySelector(".plan").addEventListener("click", e => {
+      const btn = e.target.closest("[data-day-start-clear]");
+      if (!btn) return;
+      e.preventDefault();
+      const input = btn.form.querySelector("[data-day-start]");
+      input.value = "";
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    // Day start times save as soon as you pick them, then the timetable re-renders.
+    document.querySelector(".plan").addEventListener("change", async e => {
+      const input = e.target.closest("[data-day-start]");
+      if (!input) return;
+      try {
+        const resp = await fetch(input.form.action, {
+          method: "POST", body: new FormData(input.form), headers: { Accept: "application/json" },
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.error || resp.statusText);
+        await refreshPlan();
+      } catch (err) {
+        alert("Couldn't set the start time: " + err.message);
+      }
+    });
+
+    // Collapsible days. Delegated on .plan so it survives refreshPlan() re-rendering.
+    document.querySelector(".plan").addEventListener("click", e => {
+      const toggle = e.target.closest(".day-toggle");
+      if (toggle) {
+        const sec = toggle.closest(".day[data-iso]");
+        setCollapsed([sec.dataset.iso], !sec.classList.contains("collapsed"));
+        return;
+      }
+      if (e.target.closest("[data-collapse-all]")) {
+        const isos = [...document.querySelectorAll(".day[data-iso]")].map(s => s.dataset.iso);
+        const allClosed = isos.every(iso => collapsedDays().has(iso));
+        setCollapsed(isos, !allClosed);
+        return;
+      }
+      const link = e.target.closest('a[href^="#"]');
+      if (link) revealIn(document.getElementById(link.getAttribute("href").slice(1)));
+    });
+
+    // Re-render the itinerary in place (after a place is saved in the edit panel).
+    async function refreshPlan() {
+      const html = await (await fetch(location.pathname)).text();
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const plan = document.querySelector(".plan");
+      const scroll = plan.scrollTop;
+      const before = plan.querySelector("#points-data").textContent;
+      plan.innerHTML = doc.querySelector(".plan").innerHTML;
+      applyCollapsed();
+      plan.scrollTop = scroll;
+      const after = plan.querySelector("#points-data").textContent;
+      renderPoints(JSON.parse(after), before !== after);
+      bindPlan();
+    }
+
+    // ------------------------------------------------- add/edit place panel
+    // Links marked data-panel open the place form over the map instead of a new page.
+    // On small screens (map squeezed above the plan) they still go to the full page.
+    const panel = document.getElementById("edit-panel");
+    const toast = document.getElementById("toast");
+    let panelUrl = null, dirty = false, toastTimer = null;
+
+    const panelFits = () => window.matchMedia("(min-width: 861px)").matches;
+
+    function showToast(text) {
+      toast.textContent = text; toast.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toast.hidden = true; }, 6000);
+    }
+
+    function markEditing(id) {
+      document.querySelectorAll(".item.editing").forEach(el => el.classList.remove("editing"));
+      if (id) document.getElementById(`item-${id}`)?.classList.add("editing");
+    }
+
+    function closePanel(force = false) {
+      if (panel.hidden) return true;
+      if (dirty && !force && !confirm("Discard your changes to this place?")) return false;
+      panel.hidden = true; panel.innerHTML = ""; panelUrl = null; dirty = false;
+      markEditing(null);
+      return true;
+    }
+
+    function showForm(html) {
+      panel.innerHTML = html;
+      const form = panel.querySelector(".item-form");
+      const ctl = initItemForm(form);
+      form.addEventListener("input", () => { dirty = true; });
+      form.addEventListener("change", () => { dirty = true; });
+      form.addEventListener("submit", submitForm);
+      panel.scrollTop = 0;
+      return { form, ctl };
+    }
+
+    async function openPanel(url) {
+      if (!closePanel()) return;
+      const u = new URL(url, location.href);
+      u.searchParams.set("panel", "1");
+      let resp;
+      try { resp = await fetch(u); } catch { resp = null; }
+      if (!resp || !resp.ok) { location.href = url; return; }  // fall back to the full page
+      panelUrl = url;
+      panel.hidden = false;
+      const { form, ctl } = showForm(await resp.text());
+      const editId = (url.match(/\/items\/(\d+)\/edit/) || [])[1];
+      markEditing(editId);
+      const focus = u.searchParams.get("focus");
+      if (focus) ctl.focusField(focus);
+      else if (editId) form.querySelector('[name="title"]').focus();
+      else ctl.focusSearch();
+    }
+
+    async function submitForm(e) {
+      e.preventDefault();
+      const form = e.target;
+      const button = form.querySelector("button.primary");
+      button.disabled = true;
+      try {
+        const resp = await fetch(form.action, {
+          method: "POST", body: new FormData(form), headers: { "X-Panel": "1" },
+        });
+        if (resp.status === 422) {          // validation error: show the form again
+          showForm(await resp.text());
+          dirty = true;
+          return;
+        }
+        if (!resp.ok) throw new Error(resp.statusText || `HTTP ${resp.status}`);
+        const data = await resp.json();
+        closePanel(true);
+        await refreshPlan();
+        const el = document.getElementById(`item-${data.item_id}`);
+        if (el) {
+          revealIn(el);
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          el.classList.add("flash-item");
+          setTimeout(() => el.classList.remove("flash-item"), 1200);
+        }
+        if (data.warning) showToast(data.warning);
+      } catch (err) {
+        alert("Couldn't save: " + err.message);
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    // ⋯ menus: one open at a time; close on an outside click, Esc, or after choosing.
+    const closeMenus = except => document.querySelectorAll("details.menu[open]").forEach(m => {
+      if (m !== except) m.open = false;
+    });
+    document.addEventListener("toggle", e => {
+      if (e.target.matches?.("details.menu") && e.target.open) closeMenus(e.target);
+    }, true);
+    document.addEventListener("click", e => {
+      const menu = e.target.closest("details.menu");
+      if (!menu) { closeMenus(); return; }
+      if (e.target.closest(".menu-pop a, .menu-pop button[type=button]")) menu.open = false;
+    });
+    document.addEventListener("keydown", e => {
+      if (e.key !== "Escape") return;
+      const open = document.querySelector("details.menu[open]");
+      if (open) { open.open = false; open.querySelector("summary").focus(); e.stopImmediatePropagation(); }
+    }, true);
+
+    document.addEventListener("click", e => {
+      const open = e.target.closest("a[data-panel]");
+      if (open && panelFits() && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+        e.preventDefault();
+        openPanel(open.href);
+        return;
+      }
+      if (e.target.closest("[data-panel-close]") && panel.contains(e.target)) {
+        e.preventDefault();
+        closePanel();
+      }
+    });
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape" && !panel.hidden) closePanel();
+    });
+    // If the screen shrinks below the panel layout, hand over to the full page.
+    window.matchMedia("(min-width: 861px)").addEventListener("change", ev => {
+      if (!ev.matches && panelUrl && !dirty) { const url = panelUrl; closePanel(true); location.href = url; }
+    });
+  });
+</script>
+{% endblock %}

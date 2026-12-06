@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "itinerary": {
+      "command": "nix-shell",
+      "args": [
+        "shell.nix",
+        "--run",
+        "python3 mcp_server.py"
+      ]
+    }
+  }
+}

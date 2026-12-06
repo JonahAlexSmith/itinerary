@@ -1,0 +1,22 @@
+# Your trip data
+itinerary.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Secrets and local settings
+.env
+.env.*
+.claude/settings.local.json
+
+# Exports and editor/OS clutter
+*.pdf
+.DS_Store
+*.swp
+.idea/
+.vscode/

@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+{# Printable itinerary: rendered to PDF by /trips/<id>/export.pdf, or shown at /trips/<id>/print. #}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ trip.name }} itinerary</title>
+  <style>
+    @page {
+      size: A4; margin: 16mm 15mm 18mm;
+      @bottom-left { content: "{{ footer | safe }}"; font: 8pt sans-serif; color: #888; }
+      @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8pt sans-serif; color: #888; }
+    }
+    * { box-sizing: border-box; }
+    body { font: 9.5pt/1.4 "DejaVu Sans", "Liberation Sans", Arial, sans-serif; color: #1f2328; margin: 0; }
+    h1 { font-size: 20pt; margin: 0 0 2pt; }
+    .subtitle { color: #555; margin: 0 0 10pt; }
+    .overview { width: 100%; border-collapse: collapse; margin: 0 0 6pt; font-size: 9pt; }
+    .overview th, .overview td { text-align: left; padding: 3pt 5pt; border-bottom: 0.5pt solid #ddd; vertical-align: top; }
+    .overview th { color: #666; font-weight: 600; font-size: 8pt; text-transform: uppercase; letter-spacing: .03em; }
+    .day { margin-top: 14pt; }
+    .day + .day { break-before: auto; }
+    .day-head { border-left: 4pt solid var(--c); padding: 1pt 0 1pt 7pt; margin-bottom: 5pt; break-after: avoid; }
+    .day-head h2 { font-size: 13pt; margin: 0; }
+    .day-head h2 span { color: #666; font-weight: normal; }
+    .day-meta { color: #555; font-size: 8.5pt; margin-top: 1pt; }
+    .stay { font-size: 8.5pt; color: #5b21b6; margin: 2pt 0 4pt; }
+    .stay.out { color: #666; }
+    table.plan { width: 100%; border-collapse: collapse; }
+    table.plan td { vertical-align: top; padding: 3pt 4pt; }
+    tr.stop { break-inside: avoid; }
+    tr.stop td { border-top: 0.5pt solid #e5e5e5; }
+    td.time { width: 24mm; white-space: nowrap; font-weight: 600; }
+    td.time small { display: block; font-weight: normal; color: #666; }
+    .title { font-weight: 600; font-size: 10pt; }
+    .cat { color: #777; font-size: 8pt; font-weight: normal; }
+    .details { color: #444; font-size: 8.5pt; }
+    .notes { margin-top: 2pt; font-size: 8.5pt; color: #333; }
+    .warn { color: #b45309; font-weight: 600; }
+    tr.travel td { color: #777; font-size: 8pt; padding-top: 1pt; padding-bottom: 1pt; }
+    tr.travel .est { font-style: italic; }
+    .todos { margin: 6pt 0 0; padding: 5pt 7pt; background: #f6f6f4; border-radius: 3pt; break-inside: avoid; }
+    .todos h3 { font-size: 8.5pt; margin: 0 0 2pt; text-transform: uppercase; letter-spacing: .03em; color: #555; }
+    .todos ul { list-style: none; margin: 0; padding: 0; }
+    .todos li { font-size: 8.5pt; padding: 1pt 0 1pt 13pt; text-indent: -13pt; }
+    .box { display: inline-block; width: 7pt; height: 7pt; border: 0.8pt solid #555; margin-right: 5pt; vertical-align: -0.5pt; text-indent: 0; }
+    .done { color: #888; text-decoration: line-through; }
+    .done .box { background: #888; }
+    .empty { color: #888; font-style: italic; font-size: 8.5pt; }
+    .ideas { margin-top: 16pt; break-inside: avoid; }
+    .ideas h2 { font-size: 12pt; margin: 0 0 4pt; }
+    .ideas li { margin-bottom: 3pt; }
+    .footnote { margin-top: 14pt; color: #888; font-size: 7.5pt; }
+    @media screen { body { max-width: 190mm; margin: 12mm auto; } .print-bar { margin-bottom: 10pt; } }
+    @media print { .print-bar { display: none; } }
+  </style>
+</head>
+<body>
+  {% if screen %}
+    <div class="print-bar">
+      <a href="{{ url_for('view_trip', trip_id=trip.id) }}">← Back to the trip</a> ·
+      <a href="#" onclick="window.print(); return false;">Print / save as PDF</a>
+      {% for cat, msg in get_flashed_messages(with_categories=true) %}<p class="warn">{{ msg }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
+  <h1>{{ trip.name }}</h1>
+  <p class="subtitle">
+    {{ trip.start_date | nice_date('%A %-d %B') }} – {{ trip.end_date | nice_date('%A %-d %B %Y') }}
+    · {{ days | length }} day{{ '' if days | length == 1 else 's' }}
+  </p>
+
+  <table class="overview">
+    <tr><th>Day</th><th>Where you go</th><th>Sleeping at</th><th>Travel</th></tr>
+    {% for day in days %}
+      <tr>
+        <td>{{ day.number }} · {{ day.date | nice_date('%a %-d %b') }}</td>
+        <td>{{ day.rows | map(attribute='item') | rejectattr('category', 'equalto', 'accommodation') | map(attribute='title') | join(', ') or '—' }}</td>
+        <td>{{ day.staying[0].title if day.staying else '—' }}</td>
+        <td>{{ day.schedule.travel_minutes | minutes or '—' }}</td>
+      </tr>
+    {% endfor %}
+  </table>
+
+  {% for day in days %}
+    {% set sc = day.schedule %}
+    <section class="day">
+      <div class="day-head" style="--c: {{ day.colour }}">
+        <h2>Day {{ day.number }} <span>· {{ day.date | nice_date('%A %-d %B') }}</span></h2>
+        <div class="day-meta">
+          {% set bits = [] %}
+          {% if sc.timed and sc.begin is not none %}{% set _ = bits.append('Starts ' ~ (sc.begin | clock)) %}{% endif %}
+          {% if sc.timed and sc.end is not none %}{% set _ = bits.append('ends about ' ~ (sc.end | clock)) %}{% endif %}
+          {% if sc.travel_minutes %}{% set _ = bits.append((sc.travel_minutes | minutes) ~ ' travel') %}{% endif %}
+          {% if day.total %}{% set _ = bits.append(day.total.text ~ ' between stops (straight line)') %}{% endif %}
+          {{ bits | join(' · ') }}
+        </div>
+      </div>
+
+      {% if day.checkout %}<div class="stay out">Check out of {{ day.checkout.title }}</div>{% endif %}
+      {% if day.staying and day.staying[0].day != day.iso %}
+        <div class="stay">Staying at {{ day.staying[0].title }} (night {{ day.staying[1] }} of {{ day.staying[2] }})</div>
+      {% endif %}
+
+      {% if day.rows %}
+        <table class="plan">
+          {% for row in day.rows %}
+            {% set it = row.item %}
+            {% set s = row.sched %}
+            {% if row.travel or row.leg %}
+              <tr class="travel"><td></td><td>
+                ↓ {% if row.leg and row.leg.from %}from {{ row.leg.from }} · {% endif %}
+                {% if row.travel %}
+                  {% if row.travel.source == 'manual' %}{{ row.travel.mins | minutes }}
+                  {% else %}<span class="est">about {{ row.travel.mins | minutes }} {{ row.travel.mode }} (estimate)</span>{% endif %}
+                {% endif %}
+                {% if row.leg %} · {{ row.leg.text }}{% endif %}
+              </td></tr>
+            {% endif %}
+            <tr class="stop">
+              <td class="time">
+                {% if s and s.arrive is not none %}
+                  {{ s.arrive | clock }}{% if s.leave is not none %}–{{ s.leave | clock }}{% endif %}
+                  {% if s.fixed %}<small>fixed time</small>{% endif %}
+                {% elif it.start_time %}{{ it.start_time }}<small>fixed time</small>
+                {% endif %}
+              </td>
+              <td>
+                <div class="title">{{ it.title }}
+                  <span class="cat">· {{ it.category | cat_label }}{% if it.category == 'accommodation' and it.nights %}, {{ it.nights }} night{{ '' if it.nights == 1 else 's' }}{% endif %}</span>
+                </div>
+                {% set det = [] %}
+                {% if it.duration_minutes %}{% set _ = det.append((it.duration_minutes | minutes) ~ ' here') %}{% endif %}
+                {% if it.address %}{% set _ = det.append(it.address) %}{% endif %}
+                {% if det %}<div class="details">{{ det | join(' · ') }}</div>{% endif %}
+                {% if s and s.late %}<div class="warn">You'd arrive about {{ s.late | minutes }} late for this.</div>{% endif %}
+                {% if it.notes %}<div class="notes">{{ it.notes }}</div>{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+          {% if day.return_leg %}
+            <tr class="travel"><td></td><td>
+              ↓ back to {{ day.return_leg.to }} · <span class="est">about {{ day.return_leg.mins | minutes }} {{ day.return_leg.mode }} (estimate)</span> · {{ day.return_leg.text }}
+              {% if sc.back is not none %} · back about {{ sc.back | clock }}{% endif %}
+            </td></tr>
+          {% endif %}
+        </table>
+      {% else %}
+        <p class="empty">Nothing planned.</p>
+      {% endif %}
+
+      {% if day.todos %}
+        <div class="todos">
+          <h3>To-do ({{ day.todos_done }}/{{ day.todos | length }} done)</h3>
+          <ul>
+            {% for t in day.todos %}
+              <li class="{{ 'done' if t.done }}"><span class="box"></span>{{ t.text }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endif %}
+    </section>
+  {% endfor %}
+
+  {% if unscheduled %}
+    <section class="ideas">
+      <h2>Ideas (not on a day yet)</h2>
+      <ul>
+        {% for it in unscheduled %}
+          <li><strong>{{ it.title }}</strong>{% if it.notes %}: {{ it.notes }}{% endif %}</li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  <p class="footnote">
+    Times are planned from each day's start, travel and time spent at each stop. Travel times marked "estimate" are
+    worked out from straight-line distance; check the real route before you go. Exported {{ exported }}.
+  </p>
+</body>
+</html>

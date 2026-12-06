@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit' if item else 'Add' }} place · {{ trip.name }}{% endblock %}
+{% block topbar %}<a class="muted" href="{{ url_for('view_trip', trip_id=trip.id) }}">← {{ trip.name }}</a>{% endblock %}
+{% block body %}
+<main class="narrow">
+  <div class="card">{% include "_item_form.html" %}</div>
+</main>
+<script src="{{ url_for('static', filename='item_form.js') }}"></script>
+<script>
+  const itemForm = initItemForm(document.querySelector(".item-form"));
+  {% if not item %}itemForm.focusSearch();{% endif %}
+</script>
+{% endblock %}

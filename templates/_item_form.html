@@ -1,0 +1,92 @@
+{# The add/edit place form. Used on its own page (item_form.html) and in the panel over the map. #}
+{% set action = url_for('edit_item', item_id=item.id) if item else url_for('new_item', trip_id=trip.id) %}
+<form class="item-form stack" method="post" action="{{ action }}" data-trip-id="{{ trip.id }}">
+  <div class="item-form-head">
+    <h1>{{ 'Edit place' if item else 'Add a place' }}</h1>
+    <a class="icon-btn" href="{{ url_for('view_trip', trip_id=trip.id) }}" data-panel-close title="Close (Esc)">✕</a>
+  </div>
+
+  {% if error %}<div class="flash flash-error">{{ error }}</div>{% endif %}
+
+  <div class="search">
+    <label>Search for a place
+      <div class="search-row">
+        <input class="place-search" type="search" placeholder="e.g. Queen Victoria Market, ramen near Fitzroy" autocomplete="off">
+        <button type="button" class="btn place-search-btn">Search</button>
+      </div>
+      <small class="muted">Results from {{ 'Google Maps' if google_search else 'OpenStreetMap (set GOOGLE_MAPS_API_KEY to search Google Maps)' }}, near this trip.</small>
+    </label>
+    <ul class="search-results" hidden></ul>
+  </div>
+
+  <label>Google Maps link
+    <input name="maps_url" type="url" value="{{ form.maps_url or '' }}"
+           placeholder="https://maps.app.goo.gl/…  or  https://www.google.com/maps/place/…">
+    <small class="muted">In Google Maps, open the place → Share → Copy link. Name and location are filled in from the link.</small>
+  </label>
+
+  <label>Name
+    <input name="title" value="{{ form.title or '' }}" placeholder="Leave blank to use the name from the link">
+  </label>
+
+  <div class="row">
+    <label>Type
+      <select name="category">
+        {% for key, (label, icon) in categories.items() %}
+          <option value="{{ key }}" {{ 'selected' if form.category == key }}>{{ icon }} {{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Day
+      <select name="day">
+        <option value="">Not on a day yet</option>
+        {% for d in days %}
+          <option value="{{ d.isoformat() }}" {{ 'selected' if form.day == d.isoformat() }}>Day {{ loop.index }} · {{ d | nice_date }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="time-field">Fixed time
+      <span class="time-clear">
+        <input type="time" name="start_time" value="{{ form.start_time or '' }}">
+        <button type="button" class="icon-btn" data-clear-time title="Clear the fixed time" aria-label="Clear the fixed time">✕</button>
+      </span>
+    </label>
+  </div>
+  <small class="muted form-hint">Only set a fixed time for bookings (a tour, a session, check-in). Other stops are timed from the day's start.</small>
+
+  <div class="row">
+    <label>Time spent here
+      <input name="duration_minutes" value="{{ form.duration_minutes | dur_input }}" placeholder="e.g. 2h, 1h30, 45m" autocomplete="off">
+    </label>
+    <label>Travel time to get here
+      <input name="travel_minutes" value="{{ form.travel_minutes | dur_input }}" placeholder="Blank = estimate from distance" autocomplete="off">
+    </label>
+  </div>
+  <small class="muted form-hint">Set the travel time from Google Maps directions to replace the rough estimate. It's the time from the previous stop (or from where you slept, for the first stop).</small>
+
+  <label class="nights-field">Nights
+    <input type="number" name="nights" min="1" max="120" value="{{ form.nights or 1 }}">
+    <small class="muted">Accommodation shows on later days as “Staying at…”, and distances are measured from it.</small>
+  </label>
+
+  <label>Address <span class="muted">(optional, used if the link has no location)</span>
+    <input name="address" value="{{ form.address or '' }}">
+  </label>
+
+  <details {{ 'open' if form.lat }}>
+    <summary class="muted">Set coordinates by hand</summary>
+    <div class="row">
+      <label>Latitude <input name="lat" inputmode="decimal" value="{{ form.lat if form.lat is not none else '' }}"></label>
+      <label>Longitude <input name="lng" inputmode="decimal" value="{{ form.lng if form.lng is not none else '' }}"></label>
+    </div>
+  </details>
+
+  <label>Notes
+    <textarea name="notes" rows="3" placeholder="Booking refs, opening hours, tips…">{{ form.notes or '' }}</textarea>
+  </label>
+
+  <div class="row end">
+    <a class="btn ghost" href="{{ url_for('view_trip', trip_id=trip.id) }}" data-panel-close>Cancel</a>
+    <button class="btn primary">{{ 'Save' if item else 'Add place' }}</button>
+  </div>
+</form>

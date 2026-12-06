@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="narrow">
+  <h1>Your trips</h1>
+
+  {% if trips %}
+    <ul class="trip-list">
+      {% for t in trips %}
+        <li>
+          <a href="{{ url_for('view_trip', trip_id=t.id) }}">
+            <span class="trip-name">{{ t.name }}</span>
+            <span class="muted">
+              {{ t.start_date | nice_date('%-d %b') }} – {{ t.end_date | nice_date('%-d %b %Y') }}
+              · {{ t.item_count }} place{{ '' if t.item_count == 1 else 's' }}
+            </span>
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="muted">No trips yet. Create your first one below.</p>
+  {% endif %}
+
+  <form class="card stack" method="post" action="{{ url_for('create_trip') }}">
+    <h2>New trip</h2>
+    <label>Name <input name="name" placeholder="e.g. Japan, spring" required></label>
+    <div class="row">
+      <label>Start <input type="date" name="start_date" value="{{ today.isoformat() }}" required></label>
+      <label>End <input type="date" name="end_date" required></label>
+    </div>
+    <button class="btn primary">Create trip</button>
+  </form>
+</main>
+{% endblock %}
