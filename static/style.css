@@ -137,7 +137,13 @@ details summary { cursor: pointer; font-size: .85rem; }
 .item-head h3 a { color: var(--text); }
 .item-head h3 a:hover { color: var(--accent); }
 .item-meta { display: flex; flex-wrap: wrap; gap: .25rem .8rem; font-size: .8rem; margin-top: .25rem; }
-.notes { margin: .4rem 0 0; font-size: .87rem; white-space: pre-wrap; }
+.notes { margin: .3rem 0 0; font-size: .87rem; white-space: pre-wrap; }
+.notes-box { margin-top: .3rem; }
+.notes-box > summary { display: inline-block; list-style: none; font-size: .78rem; color: var(--muted); user-select: none; }
+.notes-box > summary::-webkit-details-marker { display: none; }
+.notes-box > summary::before { content: "▸ "; }
+.notes-box[open] > summary::before { content: "▾ "; }
+.notes-box > summary:hover { color: var(--text); }
 
 .leg {
   display: flex; align-items: center; gap: .6rem; padding: .35rem 0 .35rem 1.55rem;
@@ -179,8 +185,13 @@ details summary { cursor: pointer; font-size: .85rem; }
 
 /* per-day to-dos */
 .todos { margin: .25rem 0 .75rem; padding: .6rem .75rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
-.todos h4 { margin: 0 0 .4rem; font-size: .85rem; font-weight: 600; display: flex; gap: .5rem; align-items: baseline; }
+.todos h4 { margin: 0; font-size: .85rem; font-weight: 600; display: flex; gap: .5rem; align-items: baseline; }
 .todo-count { font-size: .78rem; }
+.todos > summary { list-style: none; user-select: none; }
+.todos > summary::-webkit-details-marker { display: none; }
+.todos > summary h4::before { content: "▸"; color: var(--muted); }
+.todos[open] > summary h4::before { content: "▾"; }
+.todos[open] > summary { margin-bottom: .4rem; }
 .todo-list { list-style: none; margin: 0 0 .5rem; padding: 0; display: grid; gap: .15rem; }
 .todo { display: grid; grid-template-columns: auto 1fr auto; gap: .5rem; align-items: start; font-size: .88rem; padding: .2rem 0; }
 .todo-check { display: flex; padding-top: .1rem; }

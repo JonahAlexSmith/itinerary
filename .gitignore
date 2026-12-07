@@ -20,3 +20,6 @@ __pycache__/
 *.swp
 .idea/
 .vscode/
+
+# Personal documents (booking confirmations, tickets)
+documents/

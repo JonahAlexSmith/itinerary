@@ -57,7 +57,12 @@
         {% if it.address %}<span>{{ it.address }}</span>{% endif %}
         {% if it.maps_url and it.lat is none %}<span class="warn-text">location not found</span>{% endif %}
       </div>
-      {% if it.notes %}<p class="notes">{{ it.notes }}</p>{% endif %}
+      {% if it.notes %}
+        <details class="notes-box" data-keep-open="note-{{ it.id }}">
+          <summary>Notes</summary>
+          <p class="notes">{{ it.notes | linkify }}</p>
+        </details>
+      {% endif %}
     </div>
     <details class="menu">
       <summary title="More options" aria-label="More options for {{ it.title }}">⋮</summary>
@@ -239,10 +244,10 @@
           {% endif %}
         </div>
 
-        <div class="todos">
-          <h4>To-do
+        <details class="todos" data-keep-open="todos-{{ day.iso }}">
+          <summary><h4>To-do
             {% if day.todos %}<span class="muted todo-count">{{ day.todos_done }}/{{ day.todos|length }} done</span>{% endif %}
-          </h4>
+          </h4></summary>
           {% if day.todos %}
             <ul class="todo-list">{% for t in day.todos %}{{ todo_row(t, days) }}{% endfor %}</ul>
           {% endif %}
@@ -250,7 +255,7 @@
             <input name="text" placeholder="Add a to-do (e.g. book tickets)…" required maxlength="500">
             <button class="btn">Add</button>
           </form>
-        </div>
+        </details>
         </div>
       </section>
     {% endfor %}
@@ -319,6 +324,26 @@
       if (sec && sec.classList.contains("collapsed")) setCollapsed([sec.dataset.iso], false);
     }
     applyCollapsed();
+
+    // Notes and to-do lists start hidden. The ones you open stay open (for this browser
+    // tab) across reloads and refreshPlan(), e.g. after adding a to-do.
+    const OPEN_KEY = "openDetails:{{ trip.id }}";
+    function openDetails() {
+      try { return new Set(JSON.parse(sessionStorage.getItem(OPEN_KEY) || "[]")); }
+      catch { return new Set(); }
+    }
+    function applyOpenDetails() {
+      const open = openDetails();
+      document.querySelectorAll("details[data-keep-open]").forEach(d => { d.open = open.has(d.dataset.keepOpen); });
+    }
+    document.addEventListener("toggle", e => {
+      const key = e.target.dataset?.keepOpen;
+      if (!key) return;
+      const open = openDetails();
+      e.target.open ? open.add(key) : open.delete(key);
+      sessionStorage.setItem(OPEN_KEY, JSON.stringify([...open]));
+    }, true);
+    applyOpenDetails();
     // A link to a place or to-do inside a collapsed day opens that day. A bare #day-… hash
     // doesn't, so a day you collapsed stays collapsed when the page reloads.
     if (location.hash) {
@@ -469,6 +494,7 @@
       const before = plan.querySelector("#points-data").textContent;
       plan.innerHTML = doc.querySelector(".plan").innerHTML;
       applyCollapsed();
+      applyOpenDetails();
       plan.scrollTop = scroll;
       const after = plan.querySelector("#points-data").textContent;
       renderPoints(JSON.parse(after), before !== after);

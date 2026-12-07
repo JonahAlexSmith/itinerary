@@ -14,7 +14,9 @@ import urllib.parse
 import urllib.request
 from datetime import date, timedelta
 
-from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, url_for
+from flask import (Flask, abort, flash, g, jsonify, redirect, render_template, request,
+                   send_from_directory, url_for)
+from markupsafe import Markup, escape
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-only-change-me")
@@ -660,6 +662,31 @@ def dur_input_filter(value):
         h, m = divmod(value, 60)
         return f"{h}h {m}m" if h and m else (f"{h}h" if h else f"{m}m")
     return value
+
+
+DOCUMENTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "documents")
+_LINK_RE = re.compile(r"(https?://[^\s<>\"']+|/documents/[^\s<>\"']+)")
+
+
+@app.get("/documents/<path:name>")
+def document(name):
+    """Files saved in documents/ (booking confirmations, tickets), linked from notes."""
+    return send_from_directory(DOCUMENTS_DIR, name)
+
+
+@app.template_filter("linkify")
+def linkify(text):
+    """Escape text and turn web links and /documents/... paths into clickable links."""
+    out = []
+    for i, part in enumerate(_LINK_RE.split(text or "")):
+        if i % 2:
+            trail = re.search(r"[.,;:)]+$", part)  # keep sentence punctuation out of the link
+            url, tail = (part[:trail.start()], trail.group()) if trail else (part, "")
+            label = os.path.basename(url) if url.startswith("/documents/") else url
+            out.append(Markup('<a href="{0}" target="_blank" rel="noopener">{1}</a>{2}').format(url, label, tail))
+        else:
+            out.append(escape(part))
+    return Markup("").join(out)
 
 
 @app.template_filter("nice_date")
